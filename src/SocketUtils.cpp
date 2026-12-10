@@ -37,6 +37,15 @@ std::string socket_error_message(const std::string& op) {
 namespace {
 constexpr std::size_t MAX_MESSAGE_SIZE = 1024U * 1024U;
 void throw_socket_error(const std::string& op) { throw std::runtime_error(socket_error_message(op)); }
+void suppress_sigpipe(const NativeSocket socket) {
+#ifdef SO_NOSIGPIPE
+    const int enabled = 1;
+    if (::setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled)) != 0)
+        throw_socket_error("setsockopt(SO_NOSIGPIPE)");
+#else
+    (void)socket;
+#endif
+}
 }
 
 TcpSocket::TcpSocket(const NativeSocket handle) noexcept : handle_(handle) {}
@@ -74,6 +83,16 @@ TcpSocket create_tcp_socket() {
     ensure_socket_runtime();
     const NativeSocket handle = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (handle == INVALID_NATIVE_SOCKET) throw_socket_error("socket");
+    try {
+        suppress_sigpipe(handle);
+    } catch (...) {
+#ifdef _WIN32
+        ::closesocket(handle);
+#else
+        ::close(handle);
+#endif
+        throw;
+    }
     return TcpSocket(handle);
 }
 
@@ -108,6 +127,16 @@ TcpSocket accept_tcp_connection(const NativeSocket server_socket) {
 #endif
     const NativeSocket accepted = ::accept(server_socket, reinterpret_cast<sockaddr*>(&peer), &length);
     if (accepted == INVALID_NATIVE_SOCKET) throw_socket_error("accept");
+    try {
+        suppress_sigpipe(accepted);
+    } catch (...) {
+#ifdef _WIN32
+        ::closesocket(accepted);
+#else
+        ::close(accepted);
+#endif
+        throw;
+    }
     return TcpSocket(accepted);
 }
 
