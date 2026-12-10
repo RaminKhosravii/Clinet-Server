@@ -1,128 +1,101 @@
-#include <Client.h>
+#include "Client.h"
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <utility>
 
-using json = nlohmann::json;
-
-Client::Client() : sock(-1), server(), is_connected(false) {
-}
-
-void Client::connect_Server(const std::string &server_address, int port) {
-    if (is_connected) {
-        std::cout << "Already connected to the server!" << std::endl;
-        return;
-    }
-
-    sock = socket(AF_INET, SOCK_STREAM, 0); // Create a socket
-    if (sock < 0) {
-        perror("Socket creation failed");
-        exit(EXIT_FAILURE);
-    }
-
-    server.sin_family = AF_INET;
-    server.sin_port = htons(port);
-    if (inet_pton(AF_INET, server_address.c_str(), &server.sin_addr) <= 0) {
-        perror("Invalid address");
-        exit(EXIT_FAILURE);
-    }
-
-    if (connect(sock, reinterpret_cast<struct sockaddr *>(&server), sizeof(server)) < 0) { // Connect to server
-        perror("Connection failed");
-        exit(EXIT_FAILURE);
-    }
-// Update connection status
-    is_connected = true;
-    std::cout << "Connected to server!" << std::endl;
-}
-
-void Client::close_Connection() {
-    if (is_connected) {
-        close(sock);
-        is_connected = false;
-        std::cout << "Connection closed!" << std::endl;
-    } else {
-        std::cout << "No connection to close!" << std::endl;
+namespace {
+int read_integer(const std::string& prompt) {
+    while (true) {
+        std::cout << prompt;
+        std::string input;
+        if (!std::getline(std::cin, input)) throw std::runtime_error("Input stream closed.");
+        try {
+            std::size_t used = 0;
+            const int value = std::stoi(input, &used);
+            if (used == input.size()) return value;
+        } catch (const std::exception&) {}
+        std::cout << "Enter a valid integer.\n";
     }
 }
-
-void Client::send_Data(const json &data) const {
-    std::string data_str = data.dump();
-    send(sock, data_str.c_str(), data_str.size(), 0);
 }
 
-json Client::receive_Data() const {
-    char buffer[1024] = {0};
-    const int valread = read(sock, buffer, 1024);
-    return json::parse(std::string(buffer, valread));
+void Client::connect_Server(const std::string& address, const int port) {
+    if (is_connected_) { std::cout << "Already connected.\n"; return; }
+    TcpSocket candidate = create_tcp_socket();
+    candidate.connect_ipv4(address, port);
+    socket_ = std::move(candidate);
+    is_connected_ = true;
+    std::cout << "Connected to " << address << ':' << port << ".\n";
 }
-
+void Client::close_Connection() noexcept {
+    if (is_connected_) { socket_.close(); is_connected_ = false; std::cout << "Connection closed.\n"; }
+}
+void Client::send_Data(const nlohmann::json& data) {
+    if (!is_connected_) throw std::logic_error("Connect to a server first.");
+    socket_.send_json(data);
+}
+nlohmann::json Client::receive_Data() {
+    if (!is_connected_) throw std::logic_error("Connect to a server first.");
+    return socket_.receive_json();
+}
 void Client::show_Menu() {
-    int choice;
-    std::string server_address;
-    int port;
-
-    do {
-        std::cout << "\nMain Menu:\n";
-        std::cout << "1. Connect to Server\n";
-        std::cout << "2. Close Connection\n";
-        std::cout << "3. Send Data Menu\n";
-        std::cout << "4. Exit\n";
-        std::cout << "Choose an option: ";
-        std::cin >> choice;
-
-        switch (choice) {
-            case 1:
-                std::cout << "Enter server IP address: ";
-                std::cin >> server_address;
-                std::cout << "Enter server port: ";
-                std::cin >> port;
-                connect_Server(server_address, port); // Connect to the server
-                break;
-
-            case 2: close_Connection(); break;
-            case 3: show_Send_Data_Menu(); break;
-            case 4:
-                close_Connection(); // Close the connection
-                std::cout << "Exiting..." << std::endl;
-                return;
-
-            default:
-                std::cout << "Invalid choice!" << std::endl;
+    while (true) {
+        std::cout << "\n=== Client Menu ===\n1. Connect\n2. Close connection\n3. Device operations\n4. Exit\n";
+        int choice = 0;
+        try { choice = read_integer("Choose: "); }
+        catch (const std::exception&) { close_Connection(); return; }
+        try {
+            switch (choice) {
+                case 1: {
+                    std::string address;
+                    std::cout << "Server IPv4 address: ";
+                    if (!std::getline(std::cin, address)) return;
+                    connect_Server(address, read_integer("Server port: "));
+                    break;
+                }
+                case 2: close_Connection(); break;
+                case 3: show_Send_Data_Menu(); break;
+                case 4: close_Connection(); return;
+                default: std::cout << "Invalid option.\n";
+            }
+        } catch (const std::exception& error) {
+            std::cerr << "Error: " << error.what() << '\n';
+            close_Connection();
         }
-    } while (true);
+    }
 }
-
 void Client::show_Send_Data_Menu() {
-    int choice;
-    do {
-        std::cout << "\nSend Data Menu:\n";
-        std::cout << "1. Create Device\n";
-        std::cout << "2. Get Device Status\n";
-        std::cout << "3. Back to Main Menu\n";
-        std::cout << "Choose an option: ";
-        std::cin >> choice;
-
-        switch (choice) {
-            case 1: create_device(); break;
-            case 2: get_device_status(); break;
-            case 3: return; // Back to main menu
-            default:
-                std::cout << "Invalid choice!" << std::endl;
+    while (true) {
+        std::cout << "\n=== Device Operations ===\n1. Create device\n2. Get device status\n3. Back\n";
+        int choice = 0;
+        try { choice = read_integer("Choose: "); }
+        catch (const std::exception&) { return; }
+        try {
+            switch (choice) {
+                case 1: create_device(); break;
+                case 2: get_device_status(); break;
+                case 3: return;
+                default: std::cout << "Invalid option.\n";
+            }
+        } catch (const std::exception& error) {
+            std::cerr << "Request failed: " << error.what() << '\n';
+            close_Connection();
+            return;
         }
-    } while (true);
+    }
 }
-
 void Client::create_device() {
-    json json_request;
-    json_request["action"] = "create_device";
-    json_request["device_name"] = "Device_1";
-    send_Data(json_request);
-    json response = receive_Data();
-    std::cout << "Server Response: " << response.dump() << std::endl;
+    std::string name;
+    std::cout << "Device name: ";
+    if (!std::getline(std::cin, name)) throw std::runtime_error("Unable to read device name.");
+    send_Data({{"action", "create_device"}, {"device_name", name}});
+    std::cout << receive_Data().dump(2) << '\n';
 }
-
 void Client::get_device_status() {
-    json json_request;
-    json_request["action"] = "get_device_status";
-    send_Data(json_request);
-    json response = receive_Data();
-    std::cout << "Server Response: " << response.dump() << std::endl;
+    std::string name;
+    std::cout << "Device name: ";
+    if (!std::getline(std::cin, name)) throw std::runtime_error("Unable to read device name.");
+    send_Data({{"action", "get_device_status"}, {"device_name", name}});
+    std::cout << receive_Data().dump(2) << '\n';
 }

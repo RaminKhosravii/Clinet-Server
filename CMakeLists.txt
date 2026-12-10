@@ -1,14 +1,29 @@
-cmake_minimum_required(VERSION 3.10)
-project(ClientServer)
-
+cmake_minimum_required(VERSION 3.16)
+project(ClientServer VERSION 1.0.0 LANGUAGES CXX)
+include(CTest)
 set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED True)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Specify the include directories for headers
-include_directories(include)
+add_library(network_core src/SocketUtils.cpp src/Protocol.cpp)
+target_include_directories(network_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_compile_features(network_core PUBLIC cxx_std_17)
+if(MSVC)
+  target_compile_options(network_core PRIVATE /W4 /permissive-)
+else()
+  target_compile_options(network_core PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+if(WIN32)
+  target_link_libraries(network_core PUBLIC ws2_32)
+endif()
 
-# Add Executable for the Client
-add_executable(client src/main_client.cpp src/Client.cpp)
+add_executable(client src/main_client.cpp src/client.cpp)
+target_link_libraries(client PRIVATE network_core)
+add_executable(server src/main_server.cpp src/server.cpp)
+target_link_libraries(server PRIVATE network_core)
 
-# Add Executable for the Server
-add_executable(server src/main_server.cpp src/Server.cpp)
+if(BUILD_TESTING)
+  add_executable(protocol_tests tests/protocol_tests.cpp)
+  target_link_libraries(protocol_tests PRIVATE network_core)
+  add_test(NAME protocol_tests COMMAND protocol_tests)
+endif()
