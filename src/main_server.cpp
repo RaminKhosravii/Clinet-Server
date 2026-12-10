@@ -2,6 +2,7 @@
 #include <exception>
 #include <iostream>
 #include <string>
+#include <stdexcept>
 int main(int argc, char* argv[]) {
     int port = 12345;
     if (argc > 2) { std::cerr << "Usage: server [port]\n"; return 2; }
