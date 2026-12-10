@@ -177,7 +177,10 @@ nlohmann::json TcpSocket::receive_json() {
         }
         if (received == 0) throw std::runtime_error("Peer closed the connection.");
         receive_buffer_.append(chunk.data(), static_cast<std::size_t>(received));
-        if (receive_buffer_.size() > MAX_MESSAGE_SIZE)
+        const auto frame_end = receive_buffer_.find('\n');
+        if ((frame_end == std::string::npos && receive_buffer_.size() > MAX_MESSAGE_SIZE) ||
+            (frame_end != std::string::npos && frame_end > MAX_MESSAGE_SIZE)) {
             throw std::runtime_error("Incoming message exceeds 1 MiB.");
+        }
     }
 }
